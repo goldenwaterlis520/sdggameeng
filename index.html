@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eco‑Community Defense — 30 Tile Board Game</title>
+  <style>
+    :root{
+      --board-bg:#f7f7fb;
+      --tile-size:88px;
+      --radius:14px;
+      --text:#17202a;
+      --muted:#6c7a89;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial, Noto Sans, 'Apple Color Emoji','Segoe UI Emoji';background:var(--board-bg);color:var(--text)}
+    .app{max-width:1200px;margin:24px auto;padding:16px}
+    h1{font-size:clamp(20px,2.4vw,28px);margin:0 0 8px 0}
+    .subtitle{color:var(--muted);margin-bottom:16px}
+    .layout{display:grid;grid-template-columns: 1fr 320px;gap:16px}
+    .board{background:white;border-radius:18px;padding:14px;box-shadow:0 10px 25px rgba(0,0,0,.06)}
+    .grid{display:grid;grid-template-columns:repeat(6, var(--tile-size));grid-auto-rows:var(--tile-size);gap:10px;justify-content:center}
+    .tile{position:relative;border-radius:var(--radius);padding:6px;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;box-shadow:inset 0 0 0 2px rgba(0,0,0,.08)}
+    .tile .num{font-weight:700;font-size:14px;background:rgba(255,255,255,.55);padding:2px 8px;border-radius:999px}
+    .tile .label{margin-top:auto;font-size:12px;line-height:1.15;background:rgba(255,255,255,.72);padding:6px;border-radius:10px;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+
+    .legend{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 0}
+    .pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:white;border:1px solid #e7eaf0;font-size:12px}
+    .dot{width:12px;height:12px;border-radius:50%}
+
+    .side{display:flex;flex-direction:column;gap:12px}
+    .panel{background:white;border-radius:18px;padding:14px;box-shadow:0 10px 25px rgba(0,0,0,.06)}
+    .players{display:flex;flex-direction:column;gap:10px}
+    .player{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border:1px solid #eef1f6;border-radius:12px}
+    .player.active{outline:2px solid #00000012;box-shadow:0 0 0 3px rgba(0,0,0,.04) inset}
+    .name{display:flex;align-items:center;gap:8px;font-weight:700}
+    .die{appearance:none;border:none;background:#111;color:#fff;border-radius:10px;padding:10px 12px;font-size:14px;cursor:pointer}
+    .die[disabled]{opacity:.45;cursor:not-allowed}
+    .readout{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12px}
+
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    .btn{appearance:none;border:none;background:#0e7afe;color:#fff;padding:10px 12px;border-radius:12px;cursor:pointer;font-weight:700}
+    .btn.secondary{background:#f2f4f8;color:#1f2d3d}
+
+    .pieces{position:absolute;inset:0;border-radius:inherit}
+    .piece{position:absolute;width:22px;height:22px;border-radius:50%;border:2px solid rgba(0,0,0,.25);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+    .piece.small{transform:scale(.92)}
+    .piece.tiny{transform:scale(.84)}
+
+    /* confetti */
+    .confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+    .confetti > i{position:absolute;width:10px;height:16px;opacity:0;animation:fall 1400ms linear forwards}
+    @keyframes fall{0%{transform:translateY(-20vh) rotate(0deg);opacity:0} 10%{opacity:1} 100%{transform:translateY(120vh) rotate(360deg);opacity:0}}
+
+    @media (max-width: 980px){
+      .layout{grid-template-columns:1fr}
+      :root{--tile-size:72px}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Eco‑Community Defense ♻️ — 30 Tiles</h1>
+    <div class="subtitle">Start at <b>1</b>, race to <b>30</b>. Two <b>Roll Again</b> tiles and two <b>Skip One Turn</b> tiles are evenly placed. Each tile highlights an eco‑friendly (or not‑so‑friendly) action.</div>
+
+    <div class="layout">
+      <section class="board">
+        <div id="grid" class="grid" aria-label="game board of 30 squares"></div>
+        <div class="legend">
+          <span class="pill"><span class="dot" style="background:#ff4d4f"></span> Player 1</span>
+          <span class="pill"><span class="dot" style="background:#2f88ff"></span> Player 2</span>
+          <span class="pill"><span class="dot" style="background:#34c759"></span> Player 3</span>
+          <span class="pill">🎲 Dice roll range: 1–4</span>
+        </div>
+      </section>
+
+      <aside class="side">
+        <div class="panel players" id="playersPanel">
+          <!-- Player rows injected by JS -->
+        </div>
+        <div class="panel">
+          <div class="controls">
+            <button id="resetBtn" class="btn" type="button">Play Again</button>
+            <button id="helpBtn" class="btn secondary" type="button">How to Play</button>
+          </div>
+          <p class="subtitle" id="status">It’s <b>Player 1</b>’s turn.</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="confetti" id="confetti"></div>
+
+  <script>
+  // ------- Data: 30 tile labels (mix of protect & harm actions) -------
+  const tileLabels = [
+    'Start — Community Pledge ✍️',
+    'Supermarket Food Recovery 🏪',
+    'Car‑Free Day 🚴‍♀️',
+    'Single‑Use Plastics Used ❌🧴',
+    'Solar Roof Installation ☀️🏠',
+    'Roll Again 🔁',              // 6
+    'Littering in Park 🚯',
+    'Rainwater Harvesting 💧',
+    'Energy‑Efficient LEDs 💡',
+    'Skip One Turn ⏸️',           // 10
+    'Public Transit Ride 🚌',
+    'Recycling Mixed Incorrectly ♻️❌',
+    'Tree Planting Day 🌳',
+    'Composting Station 🪱',
+    'Roll Again 🔁',               // 15
+    'Unplug Idle Chargers 🔌',
+    'Oil Leak into Drain 🛢️❌',
+    'Library Repair Workshop 🧰',
+    'Skip One Turn ⏸️',            // 19
+    'Art Museum Powered by Solar 🏛️✨🖼️',
+    'E‑Waste Drop‑off ✅',
+    'Open Burning 🔥❌',
+    'Green Roof Garden 🪴',
+    'Bike Share Expansion 🚲',
+    'Greywater Reuse 🚿',
+    'Community Cleanup 🧹',
+    'Chemical Dumping ❌🧪',
+    'School Eco Fair 🎪',
+    'River Restoration 🏞️',
+    'Finish — Net‑Positive Goal 🎉'
+  ];
+
+  // Indices of special tiles (1-based for readability in UI, convert internally)
+  const ROLL_AGAIN = new Set([6, 15]);
+  const SKIP_TURN = new Set([10, 19]);
+
+  // Distinct cheerful tile colors (cycled if needed)
+  const palette = [
+    '#ffd6e7','#d6f5ff','#e8ffd6','#fff2cc','#e3d6ff','#d6fff3',
+    '#ffd6d6','#d6eaff','#d6fff6','#ffe6d6','#f6d6ff','#d9ffd6',
+    '#fff0f0','#e6f7ff','#f0ffe6','#fff7cc','#efe6ff','#e6fff7',
+    '#ffe6ef','#e6f0ff','#e6fff0','#fff0e6','#f2e6ff','#e6fff9',
+    '#ffe6e6','#e6faff','#f3ffe6','#fff4e6','#efe6ff','#e6fff1'
+  ];
+
+  // ------- Game State -------
+  const players = [
+    { id:1, name:'Player 1', color:'#ff4d4f', pos:1, skip:false },
+    { id:2, name:'Player 2', color:'#2f88ff', pos:1, skip:false },
+    { id:3, name:'Player 3', color:'#34c759', pos:1, skip:false }
+  ];
+  let currentTurn = 0; // 0..2
+  let gameOver = false;
+
+  // ------- Build Board -------
+  const grid = document.getElementById('grid');
+  const tiles = [];
+  for (let i=1;i<=30;i++){
+    const t = document.createElement('div');
+    t.className = 'tile';
+    t.style.background = palette[(i-1)%palette.length];
+
+    const n = document.createElement('div');
+    n.className = 'num';
+    n.textContent = i;
+    t.appendChild(n);
+
+    const lab = document.createElement('div');
+    lab.className = 'label';
+    lab.textContent = tileLabels[i-1] || '';
+    t.appendChild(lab);
+
+    const layer = document.createElement('div');
+    layer.className = 'pieces';
+    t.appendChild(layer);
+
+    tiles.push({ root:t, layer });
+    grid.appendChild(t);
+  }
+
+  // ------- Player Panel & Dice -------
+  const playersPanel = document.getElementById('playersPanel');
+  const status = document.getElementById('status');
+
+  function renderPlayersPanel(){
+    playersPanel.innerHTML='';
+    players.forEach((p,idx)=>{
+      const row = document.createElement('div');
+      row.className = 'player' + (idx===currentTurn?' active':'');
+
+      const left = document.createElement('div');
+      left.className = 'name';
+      const sw = document.createElement('span');
+      sw.className = 'dot';
+      sw.style.background = p.color;
+      left.appendChild(sw);
+      const nm = document.createElement('span');
+      nm.textContent = p.name + ` — Tile ${p.pos}`;
+      left.appendChild(nm);
+
+      const right = document.createElement('div');
+      const die = document.createElement('button');
+      die.className = 'die';
+      die.id = `die-${p.id}`;
+      die.textContent = `${p.name} Die`;
+      die.disabled = gameOver || (idx!==currentTurn);
+      die.addEventListener('click', ()=>rollFor(idx));
+
+      const ro = document.createElement('div');
+      ro.className = 'readout';
+      ro.id = `readout-${p.id}`;
+      ro.textContent = 'roll: —';
+
+      right.appendChild(die);
+      right.appendChild(ro);
+
+      row.appendChild(left);
+      row.appendChild(right);
+      playersPanel.appendChild(row);
+    });
+  }
+
+  // ------- Pieces Rendering -------
+  function clearPieces(){
+    tiles.forEach(t => t.layer.innerHTML='');
+  }
+  function placePieces(){
+    clearPieces();
+    const stacks = new Map(); // key: tile -> count for offset
+    players.forEach((p)=>{
+      const idx = p.pos-1;
+      const tile = tiles[idx];
+      const el = document.createElement('div');
+      el.className = 'piece';
+      el.style.background = p.color;
+
+      const count = (stacks.get(idx)||0);
+      stacks.set(idx, count+1);
+      // Offset overlapping pieces neatly
+      const offset = count*26;
+      el.style.left = 8+offset+'px';
+      el.style.top = 8+'px';
+      if (count===1) el.classList.add('small');
+      if (count>=2) el.classList.add('tiny');
+
+      tile.layer.appendChild(el);
+    });
+  }
+
+  // ------- Turn / Rolling Logic -------
+  function rand14(){ return 1 + Math.floor(Math.random()*4); }
+
+  async function rollFor(idx){
+    if (gameOver || idx!==currentTurn) return;
+
+    const me = players[idx];
+    const dieReadout = document.getElementById(`readout-${me.id}`);
+
+    // If this player was flagged to skip, consume it
+    if (me.skip){
+      me.skip = false;
+      dieReadout.textContent = 'roll: skipped';
+      advanceTurn();
+      return;
+    }
+
+    // Spin animation
+    let spins = 10; let val = 1;
+    const spin = setInterval(()=>{
+      val = rand14();
+      dieReadout.textContent = `roll: ${val}`;
+    }, 50);
+    await wait(500);
+    clearInterval(spin);
+
+    await movePlayer(me, val);
+
+    // Check finish
+    if (me.pos >= 30){
+      me.pos = 30;
+      gameOver = true;
+      placePieces();
+      launchConfetti();
+      status.innerHTML = `<b>${me.name}</b> wins! 🎉`;
+      renderPlayersPanel();
+      return;
+    }
+
+    // Resolve special tiles
+    const landed = me.pos;
+    if (ROLL_AGAIN.has(landed)){
+      flashTile(landed, '#0f0');
+      status.innerHTML = `${me.name} landed on <b>Roll Again</b> 🔁`;
+      renderPlayersPanel();
+      return; // same player rolls again
+    }
+    if (SKIP_TURN.has(landed)){
+      flashTile(landed, '#f33');
+      status.innerHTML = `${me.name} landed on <b>Skip One Turn</b> ⏸️ — next turn will be skipped.`;
+      // Flag this player to skip on their NEXT turn (rule choice). Alternatively, skip the next player; but we keep it personal.
+      me.skip = true;
+    }
+
+    advanceTurn();
+  }
+
+  function advanceTurn(){
+    currentTurn = (currentTurn + 1) % players.length;
+    status.innerHTML = `It’s <b>${players[currentTurn].name}</b>’s turn.`;
+    renderPlayersPanel();
+  }
+
+  async function movePlayer(player, steps){
+    for (let s=0; s<steps; s++){
+      player.pos = Math.min(30, player.pos + 1);
+      placePieces();
+      await wait(160);
+    }
+  }
+
+  function wait(ms){ return new Promise(r=>setTimeout(r,ms)); }
+
+  // ------- Visual helpers -------
+  function flashTile(n, color){
+    const el = tiles[n-1].root;
+    const prev = el.style.boxShadow;
+    el.style.boxShadow = `0 0 0 4px ${color} inset, inset 0 0 0 2px rgba(0,0,0,.08)`;
+    setTimeout(()=> el.style.boxShadow = prev, 600);
+  }
+
+  function launchConfetti(){
+    const root = document.getElementById('confetti');
+    for (let i=0; i<140; i++){
+      const p = document.createElement('i');
+      p.style.left = Math.random()*100 + 'vw';
+      p.style.top = - (10 + Math.random()*30) + 'vh';
+      p.style.background = randomConfettiColor();
+      p.style.transform = `rotate(${Math.random()*360}deg)`;
+      p.style.animationDuration = (1100+Math.random()*900)+'ms';
+      root.appendChild(p);
+      setTimeout(()=> root.removeChild(p), 2000);
+    }
+  }
+  function randomConfettiColor(){
+    const colors = ['#ff4d4f','#2f88ff','#34c759','#ffc107','#a55eea','#ff7f50'];
+    return colors[Math.floor(Math.random()*colors.length)];
+  }
+
+  // ------- Reset & Help -------
+  document.getElementById('resetBtn').addEventListener('click', resetGame);
+  document.getElementById('helpBtn').addEventListener('click', ()=>{
+    alert('How to Play:\n\n• Three players take turns in order: Player 1 → Player 2 → Player 3.\n• Click your own die to roll (1–4). Your piece moves that many tiles.\n• Land on "Roll Again" to immediately take another turn.\n• Land on "Skip One Turn" to skip your next turn.\n• First to reach tile 30 wins!');
+  });
+
+  function resetGame(){
+    players.forEach(p=>{p.pos=1;p.skip=false});
+    currentTurn = 0; gameOver = false;
+    status.innerHTML = `It’s <b>${players[currentTurn].name}</b>’s turn.`;
+    renderPlayersPanel();
+    placePieces();
+  }
+
+  // ------- Init -------
+  renderPlayersPanel();
+  placePieces();
+  </script>
+</body>
+</html>
